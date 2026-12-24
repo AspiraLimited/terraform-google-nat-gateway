@@ -27,6 +27,7 @@ data "google_compute_address" "default" {
 }
 
 data "google_compute_region_instance_group" "nat-group" {
+  count     = local.opportunistic ? 0 : 1
   project   = var.project
   region    = var.region
   self_link = module.nat-gateway.instance_group
@@ -35,10 +36,30 @@ data "google_compute_region_instance_group" "nat-group" {
 }
 
 data "google_compute_instance" "nat-server" {
-  self_link = data.google_compute_region_instance_group.nat-group.instances[0].instance
+  count     = local.opportunistic ? 0 : 1
+  self_link = data.google_compute_region_instance_group.nat-group[0].instances[0].instance
+}
+
+# The same two for OPPORTUNISTIC, without depends_on: the instance does not change during the apply, so it is read during
+# the plan. Otherwise every change of the MIG makes next_hop_instance and the outputs unknown, and Terraform deletes and
+# creates the route while the instance keeps running. They are separate, because a reference to nat-group, or a
+# precondition or postcondition here, would defer the read to the apply again.
+data "google_compute_region_instance_group" "nat-group-opportunistic" {
+  count     = local.opportunistic ? 1 : 0
+  project   = var.project
+  region    = var.region
+  self_link = module.nat-gateway.instance_group
+}
+
+data "google_compute_instance" "nat-server-opportunistic" {
+  count     = local.opportunistic ? 1 : 0
+  self_link = data.google_compute_region_instance_group.nat-group-opportunistic[0].instances[0].instance # empty: the MIG is repairing the instance, run the plan again later
 }
 
 locals {
+  opportunistic = var.update_policy_type == "OPPORTUNISTIC"
+  nat_group     = concat(data.google_compute_region_instance_group.nat-group, data.google_compute_region_instance_group.nat-group-opportunistic)[0]
+  nat_server    = concat(data.google_compute_instance.nat-server, data.google_compute_instance.nat-server-opportunistic)[0]
   zone          = var.zone == "" ? lookup(var.region_params[var.region], "zone") : var.zone
   name          = "${var.name}nat-gateway-${local.zone}"
   instance_tags = ["inst-${local.zonal_tag}", "inst-${local.regional_tag}"]
@@ -79,6 +100,9 @@ module "instance_template" {
       node_exporter_enabled = var.node_exporter_enabled
       node_exporter_version = var.node_exporter_version
       gvnic_version         = var.gvnic_version
+      sing_box_config       = var.sing_box_config
+      sing_box_version      = var.sing_box_version
+      sing_box_sha256       = var.sing_box_sha256
     }
   )
   access_config = [{
@@ -98,7 +122,7 @@ module "nat-gateway" {
   wait_for_instances = "true"
   labels             = var.labels
   update_policy = [{
-    type                         = "PROACTIVE"
+    type                         = var.update_policy_type
     minimal_action               = "REPLACE"
     max_surge_fixed              = 0
     max_surge_percent            = null
@@ -136,7 +160,7 @@ resource "google_compute_route" "nat-gateway" {
   project                = var.project
   dest_range             = each.value
   network                = data.google_compute_network.network.self_link
-  next_hop_instance      = data.google_compute_instance.nat-server.self_link
+  next_hop_instance      = local.nat_server.self_link
   next_hop_instance_zone = local.zone
   tags                   = var.use_target_tags ? compact(concat(tolist([local.regional_tag, local.zonal_tag]), var.tags)) : []
   priority               = var.route_priority

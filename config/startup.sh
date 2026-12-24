@@ -84,3 +84,129 @@ EOM
   systemctl enable node_exporter
   systemctl start node_exporter
 fi
+%{ if sing_box_config != "" ~}
+
+# Install sing-box. It is the last step and it runs in a subshell: whatever fails here, the gateway, the health check
+# and the exporter above keep working. If the new sing-box does not start, the previous one comes back, or it is
+# removed if there was none.
+# (set +e around it, because "( set -e; ... ) || ..." would ignore errors inside the subshell.)
+set +e
+(
+  set -euo pipefail
+  arch=$(dpkg --print-architecture)
+  case "$arch" in
+%{ for arch, sha256 in sing_box_sha256 ~}
+    ${arch}) sha256="${sha256}" ;;
+%{ endfor ~}
+    *) echo "sing-box: no sha256 for $arch" >&2; exit 1 ;;
+  esac
+  tmp=$(mktemp -d /var/tmp/sing-box.XXXXXX)
+  files=(/usr/local/bin/sing-box /etc/sing-box/config.json /etc/systemd/system/sing-box.service)
+  installing=""
+  works=""
+  # Bring back what was there before: a saved file, or no file
+  restore() {
+    failed=0
+    for file in "$${files[@]}"; do
+      if [[ -e "$tmp/old/$(basename "$file")" ]]; then
+        cp -a --remove-destination "$tmp/old/$(basename "$file")" "$file" || failed=1
+      else
+        rm -f "$file" || failed=1
+      fi
+    done
+    systemctl daemon-reload
+    return "$failed"
+  }
+  cleanup() {
+    status=$?
+    set +e
+    if [[ -n "$installing" && -z "$works" ]]; then
+      [[ "$status" != 0 ]] || status=1
+      echo "sing-box: the new one does not start, restoring the files that were here before" >&2
+      [[ -e "$tmp/old/sing-box.service" ]] || systemctl disable --now sing-box
+      if ! restore; then
+        echo "sing-box: not all files are restored, the copies are in $tmp/old" >&2
+        exit "$status"
+      fi
+      [[ ! -e "$tmp/old/sing-box.service" ]] || systemctl restart sing-box
+    fi
+    rm -rf "$tmp"
+    exit "$status"
+  }
+  trap cleanup EXIT
+
+  bin=/usr/local/bin/sing-box
+  installed=$("$bin" version 2>/dev/null | sed -n 's/^sing-box version //p' || true)
+  if [[ "$installed" != "${sing_box_version}" ]]; then
+    curl -fsSL --connect-timeout 10 --max-time 120 --retry 5 --retry-all-errors --retry-max-time 300 -o "$tmp/sing-box.tar.gz" \
+      "https://github.com/SagerNet/sing-box/releases/download/v${sing_box_version}/sing-box-${sing_box_version}-linux-$arch.tar.gz"
+    echo "$sha256  $tmp/sing-box.tar.gz" | sha256sum -c -
+    tar -xzf "$tmp/sing-box.tar.gz" -C "$tmp" --strip-components=1
+    bin="$tmp/sing-box"
+  fi
+
+  cat >"$tmp/config.json" <<'SING_BOX_CONFIG'
+${chomp(sing_box_config)}
+SING_BOX_CONFIG
+  "$bin" check -c "$tmp/config.json"
+
+  cat >"$tmp/sing-box.service" <<'SING_BOX_UNIT'
+[Unit]
+Description=sing-box
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/sing-box run --disable-color -c /etc/sing-box/config.json
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+# NAT comes first on this machine
+CPUWeight=10
+CPUQuota=50%
+MemoryMax=512M
+OOMScoreAdjust=1000
+TasksMax=256
+LimitNOFILE=65536
+# second barrier next to the rules in config.json, in both directions: no metadata server (it gives out a token of the
+# service account) and no private addresses
+IPAddressAllow=127.0.0.0/8 ::1/128
+IPAddressDeny=10.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+SING_BOX_UNIT
+
+  mkdir "$tmp/old"
+  for file in "$${files[@]}"; do
+    [[ ! -e "$file" ]] || cp -a "$file" "$tmp/old/"
+  done
+  installing=1
+  [[ "$bin" == /usr/local/bin/sing-box ]] || install -m 0755 "$bin" /usr/local/bin/sing-box
+  install -d -m 0755 /etc/sing-box
+  install -m 0644 "$tmp/config.json" /etc/sing-box/config.json
+  install -m 0644 "$tmp/sing-box.service" /etc/systemd/system/sing-box.service
+  systemctl daemon-reload
+  systemctl enable sing-box
+  systemctl restart sing-box
+  sleep 3
+  systemctl is-active sing-box
+  works=1
+)
+sing_box_status=$?
+set -e
+if [[ "$sing_box_status" != 0 ]]; then
+  echo "WARNING: sing-box is not installed or not updated, the gateway works without it" >&2
+fi
+%{ endif ~}
