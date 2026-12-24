@@ -19,6 +19,16 @@ sysctl -w net.netfilter.nf_conntrack_max=2097152
 echo net.netfilter.nf_conntrack_max=2097152 >>/etc/sysctl.d/99-nat-gateway.conf
 
 interface=$(ip ro show default | awk '{print $5}')
+
+# The gve driver merges received packets in hardware by default since Ubuntu kernel 7.0.0-1017 (7.0.0-1016 on 26.04).
+# When the gateway forwards a merged packet, it leaves with a wrong TCP checksum and the receiver drops it: TCP
+# connects, but TLS hangs. Turn the merging off before the NAT rule lets traffic through.
+# Remove this when the kernel has "gve: fix checksum state and gso_segs of HW-GRO packets" and HTTPS of the nodes works
+# through a new gateway without it, see
+# https://github.com/GoogleCloudPlatform/compute-virtual-ethernet-linux/issues/103
+ethtool -K "$interface" rx-gro-hw off ||
+  echo "WARNING: could not turn off rx-gro-hw on $interface, forwarded traffic can be lost" >&2
+
 iptables -t nat -A POSTROUTING -o "$interface" -j MASQUERADE
 %{ if length(sysctl) > 0 ~}
 
@@ -30,6 +40,15 @@ ${name}=${value}
 EOM
 sysctl -p /etc/sysctl.d/99-nat-gateway.conf || echo "WARNING: not all settings from var.sysctl are applied" >&2
 %{ endif ~}
+
+# The driver drops the link for a moment after ethtool returns, and the instance can lose its DHCP lease and default
+# route. Wait for the route: without network apt fails and stops the script.
+sleep 2
+for _ in {1..30}; do
+  ip route show default | grep -q . && break
+  sleep 1
+done
+ip route show default | grep -q . || echo "WARNING: no default route, apt can fail" >&2
 
 apt update
 
