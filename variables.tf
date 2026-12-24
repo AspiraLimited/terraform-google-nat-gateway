@@ -300,7 +300,7 @@ variable "node_exporter_version" {
 }
 
 variable "gvnic_version" {
-  description = "gVNIC driver version"
+  description = "Deprecated, has no effect: the instance runs the network driver of its kernel. Kept only for callers that set it."
   type        = string
   default     = "1.4.5"
 }
