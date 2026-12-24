@@ -192,7 +192,7 @@ variable "sing_box_sha256" {
 }
 
 variable "update_policy_type" {
-  description = "PROACTIVE: a changed instance template recreates the instance at once. OPPORTUNISTIC: the running instance and the route to it stay, the new template is used only for new instances, for example when you recreate the instance by hand. An automatic repair still uses the template the instance was created from, unless the MIG has force-update-on-repair. Going back to PROACTIVE replaces the route in the same apply, and recreates the instance at once if it is not on the latest template: do it for one gateway at a time."
+  description = "PROACTIVE: a changed instance template makes the MIG recreate the instance. OPPORTUNISTIC: a changed template does not touch the running instance or the route to it. The new template is used when you recreate the instance by hand and when the MIG repairs it. Going back to PROACTIVE replaces the route in the same apply, and recreates the instance if it is not on the latest template: do it for one gateway at a time."
   type        = string
   default     = "PROACTIVE"
 

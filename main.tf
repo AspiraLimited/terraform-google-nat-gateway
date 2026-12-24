@@ -112,42 +112,15 @@ module "instance_template" {
 }
 
 module "nat-gateway" {
-  source             = "terraform-google-modules/vm/google//modules/mig"
-  version            = "13.6.0"
-  project_id         = var.project
-  region             = var.region
-  hostname           = local.name
-  instance_template  = module.instance_template.self_link
-  target_size        = 1
-  wait_for_instances = "true"
-  labels             = var.labels
-  update_policy = [{
-    type                         = var.update_policy_type
-    minimal_action               = "REPLACE"
-    max_surge_fixed              = 0
-    max_surge_percent            = null
-    max_unavailable_fixed        = 3
-    max_unavailable_percent      = null
-    replacement_method           = "RECREATE"
-    min_ready_sec                = 30
-    instance_redistribution_type = "PROACTIVE"
-  }]
-  health_check = {
-    type                = var.autohealing_enabled ? "http" : ""
-    initial_delay_sec   = 30
-    check_interval_sec  = 30
-    healthy_threshold   = 1
-    timeout_sec         = 10
-    unhealthy_threshold = 5
-    response            = ""
-    proxy_header        = "NONE"
-    port                = 80
-    request             = ""
-    request_path        = "/"
-    host                = ""
-    enable_logging      = false
-  }
-  distribution_policy_zones = [local.zone]
+  source              = "./modules/mig"
+  project             = var.project
+  region              = var.region
+  zone                = local.zone
+  name                = local.name
+  instance_template   = module.instance_template.self_link
+  update_policy_type  = var.update_policy_type
+  autohealing_enabled = var.autohealing_enabled
+  labels              = var.labels
 }
 
 resource "google_compute_route" "nat-gateway" {
