@@ -111,16 +111,48 @@ module "instance_template" {
   }]
 }
 
+# A fork of terraform-google-modules/vm/google, tag v15.4.1-lifecycle.1: the upstream module has no
+# input for instance_lifecycle_policy. Go back to the registry when a release has it.
 module "nat-gateway" {
-  source              = "./modules/mig"
-  project             = var.project
-  region              = var.region
-  zone                = local.zone
-  name                = local.name
-  instance_template   = module.instance_template.self_link
-  update_policy_type  = var.update_policy_type
-  autohealing_enabled = var.autohealing_enabled
-  labels              = var.labels
+  source             = "github.com/kam1kaze/terraform-google-vm//modules/mig?ref=dc57f2db3934bbea7463e4185992e01a01f59bd4"
+  project_id         = var.project
+  region             = var.region
+  hostname           = local.name
+  instance_template  = module.instance_template.self_link
+  target_size        = 1
+  wait_for_instances = "true"
+  labels             = var.labels
+  # With OPPORTUNISTIC the running instance can be older than the template, and a repair would bring the
+  # old version back. With PROACTIVE the flag is not managed and keeps its value: the instance is on the
+  # latest template anyway, and a planned change of the MIG replaces the route to it.
+  instance_lifecycle_policy = local.opportunistic ? { force_update_on_repair = "YES" } : null
+  update_policy = [{
+    type                         = var.update_policy_type
+    minimal_action               = "REPLACE"
+    max_surge_fixed              = 0
+    max_surge_percent            = null
+    max_unavailable_fixed        = 3
+    max_unavailable_percent      = null
+    replacement_method           = "RECREATE"
+    min_ready_sec                = 30
+    instance_redistribution_type = "PROACTIVE"
+  }]
+  health_check = {
+    type                = var.autohealing_enabled ? "http" : ""
+    initial_delay_sec   = 30
+    check_interval_sec  = 30
+    healthy_threshold   = 1
+    timeout_sec         = 10
+    unhealthy_threshold = 5
+    response            = ""
+    proxy_header        = "NONE"
+    port                = 80
+    request             = ""
+    request_path        = "/"
+    host                = ""
+    enable_logging      = false
+  }
+  distribution_policy_zones = [local.zone]
 }
 
 resource "google_compute_route" "nat-gateway" {
