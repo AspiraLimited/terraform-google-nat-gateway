@@ -165,6 +165,43 @@ variable "autohealing_enabled" {
   default     = false
 }
 
+variable "sing_box_config" {
+  description = "Content of the sing-box config file (JSON). If set, the startup script installs sing-box as a systemd service with low priority. If empty, nothing is installed and the instance template does not change. The module does not limit who can connect: do it in the config (source_ip_cidr) and in the firewall, otherwise it can become an open proxy. The systemd unit drops private and link-local addresses in both directions: clients from such addresses cannot connect, and such destinations, including the metadata server, are not reachable. It is only a second barrier: block the destinations you do not want in the config too. The value is readable in the instance metadata: no passwords or keys here."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.sing_box_config == "" || can(jsondecode(var.sing_box_config))
+    error_message = "sing_box_config must be valid JSON."
+  }
+}
+
+variable "sing_box_version" {
+  description = "sing-box version, without the leading v. Change it together with sing_box_sha256."
+  type        = string
+  default     = "1.14.11"
+}
+
+variable "sing_box_sha256" {
+  description = "sha256 of sing-box-<version>-linux-<arch>.tar.gz from the GitHub release, by architecture (dpkg --print-architecture)"
+  type        = map(string)
+  default = {
+    amd64 = "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec"
+    arm64 = "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182"
+  }
+}
+
+variable "update_policy_type" {
+  description = "PROACTIVE: a changed instance template recreates the instance at once. OPPORTUNISTIC: the running instance and the route to it stay, the new template is used only for new instances, for example when you recreate the instance by hand. An automatic repair still uses the template the instance was created from, unless the MIG has force-update-on-repair. Going back to PROACTIVE replaces the route in the same apply, and recreates the instance at once if it is not on the latest template: do it for one gateway at a time."
+  type        = string
+  default     = "PROACTIVE"
+
+  validation {
+    condition     = contains(["PROACTIVE", "OPPORTUNISTIC"], var.update_policy_type)
+    error_message = "update_policy_type must be PROACTIVE or OPPORTUNISTIC."
+  }
+}
+
 variable "region_params" {
   description = "Map of default zones and IPs for each region. Can be overridden using the `zone` and `ip` variables."
   type        = map(any)

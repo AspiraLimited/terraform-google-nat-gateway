@@ -16,12 +16,12 @@
 
 output "gateway_ip" {
   description = "The internal IP address of the NAT gateway instance."
-  value       = data.google_compute_instance.nat-server.network_interface.0.access_config.0.nat_ip
+  value       = local.nat_server.network_interface.0.access_config.0.nat_ip
 }
 
 output "instance" {
   description = "The self link to the NAT gateway instance."
-  value       = flatten(data.google_compute_region_instance_group.nat-group.instances)
+  value       = flatten(local.nat_group.instances)
 }
 
 output "external_ip" {
@@ -31,7 +31,7 @@ output "external_ip" {
 
 output "internal_ip" {
   description = "The internal IP address of the NAT gateway instance."
-  value       = data.google_compute_instance.nat-server.network_interface[0].network_ip
+  value       = local.nat_server.network_interface[0].network_ip
 }
 
 output "routing_tag_regional" {
@@ -51,5 +51,5 @@ output "nat_instance_tags" {
 
 output "nat_instance_name" {
   description = "The name of the NAT Gateway instance"
-  value       = data.google_compute_instance.nat-server.name
+  value       = local.nat_server.name
 }
