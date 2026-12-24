@@ -18,7 +18,26 @@ sysctl -w net.netfilter.nf_conntrack_max=2097152
 echo net.netfilter.nf_conntrack_max=2097152 >>/etc/sysctl.conf
 
 interface=$(ip ro show default | awk '{print $5}')
+
+# The gve driver merges received packets in hardware by default since Ubuntu kernel 7.0.0-1017 (7.0.0-1016 on 26.04).
+# When the gateway forwards a merged packet, it leaves with a wrong TCP checksum and the receiver drops it: TCP
+# connects, but TLS hangs. Turn the merging off before the NAT rule lets traffic through.
+# Remove this when the kernel has "gve: fix checksum state and gso_segs of HW-GRO packets" and HTTPS of the nodes works
+# through a new gateway without it, see
+# https://github.com/GoogleCloudPlatform/compute-virtual-ethernet-linux/issues/103
+ethtool -K "$interface" rx-gro-hw off ||
+  echo "WARNING: could not turn off rx-gro-hw on $interface, forwarded traffic can be lost" >&2
+
 iptables -t nat -A POSTROUTING -o "$interface" -j MASQUERADE
+
+# The driver drops the link for a moment after ethtool returns, and the instance can lose its DHCP lease and default
+# route. Wait for the route: without network apt fails and stops the script.
+sleep 2
+for _ in {1..30}; do
+  ip route show default | grep -q . && break
+  sleep 1
+done
+ip route show default | grep -q . || echo "WARNING: no default route, apt can fail" >&2
 
 apt update
 
@@ -51,13 +70,6 @@ if [[ "$ENABLE_OPS_AGENT" == "true" ]]; then
   curl -sSO https://dl.google.com/cloudagents/add-google-cloud-ops-agent-repo.sh
   bash add-google-cloud-ops-agent-repo.sh --also-install
 fi
-
-# Install new gVNIC driver
-curl -sSL -o gve-dkms.deb https://github.com/GoogleCloudPlatform/compute-virtual-ethernet-linux/releases/download/v${gvnic_version}/gve-dkms_${gvnic_version}_all.deb &&
-  apt install ./gve-dkms.deb &&
-  modprobe -r gve &&
-  modprobe gve &&
-  rm ./gve-dkms.deb
 
 # Install node_exporter
 ENABLE_NODE_EXPORTER="${node_exporter_enabled}"
