@@ -179,15 +179,15 @@ variable "sing_box_config" {
 variable "sing_box_version" {
   description = "sing-box version, without the leading v. Change it together with sing_box_sha256."
   type        = string
-  default     = "1.14.10"
+  default     = "1.14.11"
 }
 
 variable "sing_box_sha256" {
   description = "sha256 of sing-box-<version>-linux-<arch>.tar.gz from the GitHub release, by architecture (dpkg --print-architecture)"
   type        = map(string)
   default = {
-    amd64 = "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef"
-    arm64 = "93eb704158172adbc85b44670a3dc547db43efd4613a99400e84fdc079de7578"
+    amd64 = "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec"
+    arm64 = "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182"
   }
 }
 
