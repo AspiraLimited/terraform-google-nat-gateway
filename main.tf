@@ -111,9 +111,10 @@ module "instance_template" {
   }]
 }
 
+# A fork of terraform-google-modules/vm/google, tag v15.4.1-lifecycle.1: the upstream module has no
+# input for instance_lifecycle_policy. Go back to the registry when a release has it.
 module "nat-gateway" {
-  source             = "terraform-google-modules/vm/google//modules/mig"
-  version            = "13.6.0"
+  source             = "github.com/kam1kaze/terraform-google-vm//modules/mig?ref=dc57f2db3934bbea7463e4185992e01a01f59bd4"
   project_id         = var.project
   region             = var.region
   hostname           = local.name
@@ -121,6 +122,10 @@ module "nat-gateway" {
   target_size        = 1
   wait_for_instances = "true"
   labels             = var.labels
+  # With OPPORTUNISTIC the running instance can be older than the template, and a repair would bring the
+  # old version back. With PROACTIVE the flag is not managed and keeps its value: the instance is on the
+  # latest template anyway, and a planned change of the MIG replaces the route to it.
+  instance_lifecycle_policy = local.opportunistic ? { force_update_on_repair = "YES" } : null
   update_policy = [{
     type                         = var.update_policy_type
     minimal_action               = "REPLACE"
