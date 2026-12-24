@@ -192,13 +192,13 @@ variable "sing_box_sha256" {
 }
 
 variable "sysctl" {
-  description = "Extra kernel settings of the gateway, for example { \"net.netfilter.nf_conntrack_tcp_timeout_time_wait\" = \"60\" }. The startup script writes them to /etc/sysctl.d and applies them. A setting that the kernel does not accept is only reported. Forwarding settings are not allowed: the gateway needs forwarding."
+  description = "Extra kernel settings of the gateway, for example { \"net.netfilter.nf_conntrack_tcp_timeout_time_wait\" = \"60\" }. The startup script writes them to /etc/sysctl.d and applies them. A setting that the kernel does not accept is only reported. A setting of the module, for example net.netfilter.nf_conntrack_max, is replaced by the value given here. Forwarding settings are not allowed: the gateway needs forwarding."
   type        = map(string)
   default     = {}
   nullable    = false
 
   validation {
-    condition     = alltrue([for name, value in var.sysctl : can(regex("^[A-Za-z0-9_./-]+$", name)) && can(regex("^[^\n]+$", value))])
+    condition     = alltrue([for name, value in var.sysctl : can(regex("^[A-Za-z0-9_./-]+$", name)) && can(regex("^[^\r\n]+$", value))])
     error_message = "sysctl must be a map of kernel setting names to one-line values."
   }
 
