@@ -99,7 +99,7 @@ variable "min_cpu_platform" {
 
 variable "compute_image" {
   description = "Image used for NAT compute VMs."
-  default     = "ubuntu-2404-lts-amd"
+  default     = "ubuntu-2404-lts-amd64"
 }
 
 variable "compute_family" {
@@ -118,7 +118,7 @@ variable "squid_enabled" {
 }
 
 variable "debug_utils_enabled" {
-  description = "Install dnsutils and traceroute for debugging purposes"
+  description = "Install bind9-dnsutils and traceroute for debugging purposes"
   default     = "false"
 }
 
@@ -188,6 +188,23 @@ variable "sing_box_sha256" {
   default = {
     amd64 = "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec"
     arm64 = "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182"
+  }
+}
+
+variable "sysctl" {
+  description = "Extra kernel settings of the gateway, for example { \"net.netfilter.nf_conntrack_tcp_timeout_time_wait\" = \"60\" }. The startup script writes them to /etc/sysctl.d and applies them. A setting that the kernel does not accept is only reported. Forwarding settings are not allowed: the gateway needs forwarding."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for name, value in var.sysctl : can(regex("^[A-Za-z0-9_./-]+$", name)) && can(regex("^[^\n]+$", value))])
+    error_message = "sysctl must be a map of kernel setting names to one-line values."
+  }
+
+  validation {
+    condition     = alltrue([for name in keys(var.sysctl) : !strcontains(name, "forward")])
+    error_message = "sysctl must not change forwarding: without it NAT does not work."
   }
 }
 
@@ -300,7 +317,7 @@ variable "node_exporter_version" {
 }
 
 variable "gvnic_version" {
-  description = "gVNIC driver version"
+  description = "Deprecated, has no effect: the instance runs the network driver of its kernel. Kept only for callers that set it."
   type        = string
   default     = "1.4.5"
 }
