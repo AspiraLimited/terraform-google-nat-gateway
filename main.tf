@@ -99,6 +99,7 @@ module "instance_template" {
       ops_agent_enabled     = var.ops_agent_enabled
       node_exporter_enabled = var.node_exporter_enabled
       node_exporter_version = var.node_exporter_version
+      sysctl                = var.sysctl
       sing_box_config       = var.sing_box_config
       sing_box_version      = var.sing_box_version
       sing_box_sha256       = var.sing_box_sha256

@@ -5,17 +5,18 @@ set -xe
 # Enable ip forwarding and nat
 sysctl -w net.ipv4.ip_forward=1
 
-# Make forwarding persistent.
-sed -i= 's/^[# ]*net.ipv4.ip_forward=[[:digit:]]/net.ipv4.ip_forward=1/g' /etc/sysctl.conf
+# Make forwarding persistent. Not in /etc/sysctl.conf: Ubuntu 26.04 does not have this file. The name must sort after
+# 60-gce-network-security.conf of the image, which sets ip_forward to 0.
+echo net.ipv4.ip_forward=1 >/etc/sysctl.d/99-nat-gateway.conf
 
 # Configure ip_conntrack
-# hashsize = nf_conntrack_max / 4
+# hashsize = nf_conntrack_max / 8
 modprobe ip_conntrack hashsize=2097152
 echo "262144" >/sys/module/nf_conntrack/parameters/hashsize
 
 # Increase conntrack table
 sysctl -w net.netfilter.nf_conntrack_max=2097152
-echo net.netfilter.nf_conntrack_max=2097152 >>/etc/sysctl.conf
+echo net.netfilter.nf_conntrack_max=2097152 >>/etc/sysctl.d/99-nat-gateway.conf
 
 interface=$(ip ro show default | awk '{print $5}')
 
@@ -29,6 +30,16 @@ ethtool -K "$interface" rx-gro-hw off ||
   echo "WARNING: could not turn off rx-gro-hw on $interface, forwarded traffic can be lost" >&2
 
 iptables -t nat -A POSTROUTING -o "$interface" -j MASQUERADE
+%{ if length(sysctl) > 0 ~}
+
+# Extra settings, after the NAT rule: a wrong one must not stop the script
+cat >>/etc/sysctl.d/99-nat-gateway.conf <<'EOM'
+%{ for name, value in sysctl ~}
+${name}=${value}
+%{ endfor ~}
+EOM
+sysctl -p /etc/sysctl.d/99-nat-gateway.conf || echo "WARNING: not all settings from var.sysctl are applied" >&2
+%{ endif ~}
 
 # The driver drops the link for a moment after ethtool returns, and the instance can lose its DHCP lease and default
 # route. Wait for the route: without network apt fails and stops the script.
@@ -62,7 +73,7 @@ fi
 ENABLE_DEBUG_UTILS="${debug_utils_enabled}"
 
 if [[ "$ENABLE_DEBUG_UTILS" == "true" ]]; then
-  apt install -y dnsutils traceroute
+  apt install -y bind9-dnsutils traceroute
 fi
 
 ENABLE_OPS_AGENT="${ops_agent_enabled}"
